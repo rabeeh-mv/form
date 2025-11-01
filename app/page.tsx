@@ -3,9 +3,7 @@ import { useState, useRef } from 'react';
 import { useForm } from 'react-hook-form';
 import { yupResolver } from '@hookform/resolvers/yup';
 import * as yup from 'yup';
-import { collection, addDoc } from 'firebase/firestore';
-import { ref, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
-import { db, storage } from '../lib/firebase';
+import { supabase, uploadFile, insertData, compressImageIfNeeded } from '../lib/supabase';
 
 const schema = yup.object({
   name: yup.string().required('Name is required'),
@@ -76,38 +74,70 @@ export default function FormPage() {
 
     // Get container dimensions
     const containerRect = container.getBoundingClientRect();
-    const displayWidth = containerRect.width;
-    const displayHeight = containerRect.height;
+    const containerW = containerRect.width;
+    const containerH = containerRect.height;
 
-    // Calculate crop area in actual image coordinates
-    const scaleX = img.naturalWidth / displayWidth;
-    const scaleY = img.naturalHeight / displayHeight;
+    // Get image layout dimensions (unzoomed fitted size)
+    const displayW = img.offsetWidth;
+    const displayH = img.offsetHeight;
 
-    // Crop size is 300x300 in display coordinates
+    // Compute centering offsets in container space
+    const offsetX = (containerW - displayW) / 2;
+    const offsetY = (containerH - displayH) / 2;
+
+    // Scales from display to natural (should be equal for object-contain)
+    const scaleX = img.naturalWidth / displayW;
+    const scaleY = img.naturalHeight / displayH;
+
+    // Crop size in screen pixels
     const cropSize = 300;
-    const actualCropWidth = cropSize * scaleX * zoom;
-    const actualCropHeight = cropSize * scaleY * zoom;
 
-    // Calculate center position
-    const centerX = (displayWidth * cropPosition.x / 100) * scaleX;
-    const centerY = (displayHeight * cropPosition.y / 100) * scaleY;
+    // Center position in screen pixels
+    const centerScreenX = containerW * (cropPosition.x / 100);
+    const centerScreenY = containerH * (cropPosition.y / 100);
 
-    // Calculate top-left corner
-    const startX = Math.max(0, Math.min(img.naturalWidth - actualCropWidth, centerX - actualCropWidth / 2));
-    const startY = Math.max(0, Math.min(img.naturalHeight - actualCropHeight, centerY - actualCropHeight / 2));
+    // Map to wrapper local coordinates (account for zoom scale)
+    const centerLocalX = centerScreenX / zoom;
+    const centerLocalY = centerScreenY / zoom;
+
+    // Map to image local coordinates (subtract offsets)
+    let centerImgX = centerLocalX - offsetX;
+    let centerImgY = centerLocalY - offsetY;
+
+    // Clamp to image bounds
+    centerImgX = Math.max(0, Math.min(displayW, centerImgX));
+    centerImgY = Math.max(0, Math.min(displayH, centerImgY));
+
+    // Map to natural image coordinates
+    const centerNaturalX = (centerImgX / displayW) * img.naturalWidth;
+    const centerNaturalY = (centerImgY / displayH) * img.naturalHeight;
+
+    // Half crop dimensions in natural coordinates (scale by effective factor)
+    const halfCropW = (cropSize / 2) * (scaleX / zoom);
+    const halfCropH = (cropSize / 2) * (scaleY / zoom);
+
+    // Calculate start position
+    let startX = centerNaturalX - halfCropW;
+    let startY = centerNaturalY - halfCropH;
+
+    // Clamp start to ensure full crop fits
+    const fullCropW = 2 * halfCropW;
+    const fullCropH = 2 * halfCropH;
+    startX = Math.max(0, Math.min(img.naturalWidth - fullCropW, startX));
+    startY = Math.max(0, Math.min(img.naturalHeight - fullCropH, startY));
 
     // Set canvas to output size
     const outputSize = 400;
     canvas.width = outputSize;
     canvas.height = outputSize;
 
-    // Draw cropped image
+    // Draw cropped and scaled image
     ctx.drawImage(
       img,
       startX,
       startY,
-      actualCropWidth,
-      actualCropHeight,
+      fullCropW,
+      fullCropH,
       0,
       0,
       outputSize,
@@ -127,47 +157,68 @@ export default function FormPage() {
   const onSubmit = async (data: FormData) => {
     setUploading(true);
     try {
-      // Upload photo
+      // Upload photo with phone number as filename
       const photoBlob = croppedImage || data.photo;
-      const file = new File([photoBlob as Blob], `photo_${Date.now()}.jpg`, { type: 'image/jpeg' });
-      const storageRef = ref(storage, `photos/${Date.now()}_${file.name}`);
-      const uploadTask = uploadBytesResumable(storageRef, file);
+      const fileName = `${data.phoneNumber}.jpg`;
+      let file = new File([photoBlob as Blob], fileName, { type: 'image/jpeg' });
+      
+      // Compress image if it exceeds 5MB
+      file = await compressImageIfNeeded(file);
+      
+      // Upload to Supabase Storage
+      const { publicUrl } = await uploadFile(file, 'photos', fileName);
 
-      uploadTask.on(
-        'state_changed',
-        (snapshot) => {
-          const currentProgress = (snapshot.bytesTransferred / snapshot.totalBytes) * 100;
-          setProgress(currentProgress);
-        },
-        (error) => console.error('Upload error:', error),
-        async () => {
-          const downloadURL = await getDownloadURL(storageRef);
+      // Check if phone number already exists
+      const { data: existing, error: checkError } = await supabase
+        .from('participants')
+        .select('id')
+        .eq('phone_number', data.phoneNumber)
+        .single();
 
-          // Save form data to Firestore
-          await addDoc(collection(db, 'participants'), {
-            name: data.name,
-            houseName: data.houseName,
-            fatherName: data.fatherName,
-            whatsappNumber: data.whatsappNumber,
-            phoneNumber: data.phoneNumber,
-            areaCode: data.areaCode,
-            address: data.address,
-            job: data.job,
-            age: data.age,
-            photoUrl: downloadURL,
-            submittedAt: new Date(),
-          });
+      if (checkError && checkError.code !== 'PGRST116') {  // PGRST116 = no rows found, ignore
+        throw checkError;
+      }
 
-          alert('Form submitted successfully!');
-          reset();
-          setProgress(0);
-          setImagePreview(null);
-          setCroppedImage(null);
-        }
-      );
-    } catch (error) {
-      console.error('Error:', error);
-      alert('Submission failed!');
+      if (existing) {
+        throw new Error('Phone number already registered. Please use a different number or contact support.');
+      }
+
+      // Save form data to Supabase Database
+      await insertData('participants', {
+        name: data.name,
+        house_name: data.houseName,
+        father_name: data.fatherName,
+        whatsapp_number: data.whatsappNumber,
+        phone_number: data.phoneNumber,
+        area_code: data.areaCode,
+        address: data.address,
+        job: data.job,
+        age: data.age,
+        photo_url: publicUrl,
+        submitted_at: new Date(),
+      });
+
+      alert('Form submitted successfully!');
+      reset();
+      setProgress(0);
+      setImagePreview(null);
+      setCroppedImage(null);
+    } catch (error: any) {
+      console.error('Submission error:', error);
+      let errorMessage = 'Submission failed!';
+      
+      // Provide more specific error messages
+      if (error.message?.includes('already registered')) {
+        errorMessage += ` Error: ${error.message}`;
+      } else if (error.message?.includes('unique constraint')) {
+        errorMessage += ' Error: Phone number already in use. Try a different one.';
+      } else if (error.message) {
+        errorMessage += ' Error: ' + error.message;
+      } else if (error.toString() !== '[object Object]') {
+        errorMessage += ' Error: ' + error.toString();
+      }
+      
+      alert(errorMessage);
     } finally {
       setUploading(false);
     }
