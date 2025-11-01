@@ -23,10 +23,11 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
 
 1. Go to your Supabase project dashboard
 2. Navigate to the SQL Editor (left sidebar > SQL Editor)
-3. Copy and paste the entire contents of `complete-supabase-setup.sql`:
+3. Copy and paste the entire contents of `final-complete-supabase-setup.sql`:
    ```sql
    -- ==========================================
-   -- COMPLETE SUPABASE SETUP SCRIPT
+   -- FINAL COMPLETE SUPABASE SETUP SCRIPT
+   -- This script includes all necessary components for the form application to work properly
    -- ==========================================
 
    -- 1. CREATE PARTICIPANTS TABLE
@@ -53,6 +54,8 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
    DROP POLICY IF EXISTS "Allow anonymous inserts" ON participants;
    DROP POLICY IF EXISTS "Allow authenticated reads" ON participants;
    DROP POLICY IF EXISTS "Allow authenticated full access" ON participants;
+   DROP POLICY IF EXISTS "Anyone can insert participants" ON participants;
+   DROP POLICY IF EXISTS "Admins can read all participants" ON participants;
 
    -- Allow anonymous users to insert data (for public form submissions)
    CREATE POLICY "Allow anonymous inserts"
@@ -78,18 +81,20 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
    GRANT ALL ON TABLE participants TO authenticated;
 
    -- 5. SET UP STORAGE BUCKET
-   -- Delete existing bucket if it exists
+   -- First, clean up any existing conflicting bucket
    DELETE FROM storage.buckets WHERE id = 'photos';
 
-   -- Create new photos bucket
+   -- Create new photos bucket with proper settings
    INSERT INTO storage.buckets (id, name, public)
    VALUES ('photos', 'photos', true);
 
    -- 6. SET UP STORAGE POLICIES
-   -- Drop existing storage policies if they exist
+   -- Drop ALL existing storage policies to avoid conflicts
    DROP POLICY IF EXISTS "Allow anonymous uploads" ON storage.objects;
    DROP POLICY IF EXISTS "Allow public read access" ON storage.objects;
    DROP POLICY IF EXISTS "Allow authenticated full access" ON storage.objects;
+   DROP POLICY IF EXISTS "Anyone can upload photos" ON storage.objects;
+   DROP POLICY IF EXISTS "Public read access to photos" ON storage.objects;
 
    -- Allow anonymous users to upload photos (for public form submissions)
    CREATE POLICY "Allow anonymous uploads"
@@ -115,26 +120,34 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
    GRANT ALL ON TABLE storage.objects TO authenticated;
    GRANT ALL ON TABLE storage.objects TO public;
 
-   -- 8. CREATE ADMIN USER
-   -- You'll need to manually create an admin user in the Supabase dashboard:
-   -- Go to Authentication > Users > Invite User
-   -- Enter email and password for your admin account
-
-   -- 9. VERIFY SETUP
+   -- 8. VERIFY SETUP
    -- Check that the table exists
-   SELECT * FROM participants LIMIT 1;
+   SELECT 'Participants table exists' as status, COUNT(*) as row_count FROM participants;
 
    -- Check that the bucket exists
-   SELECT * FROM storage.buckets WHERE id = 'photos';
+   SELECT 'Photos bucket exists' as status, * FROM storage.buckets WHERE id = 'photos';
 
    -- Check current policies
-   SELECT tablename, policyname, permissive, roles, cmd FROM pg_policies WHERE tablename = 'participants';
-   SELECT * FROM pg_policies WHERE polname LIKE '%photos%';
+   SELECT 'Table policies' as type, tablename, policyname, permissive, roles, cmd 
+   FROM pg_policies 
+   WHERE tablename = 'participants';
+
+   SELECT 'Storage policies' as type, tablename, policyname, permissive, roles, cmd 
+   FROM pg_policies 
+   WHERE tablename = 'objects' AND policyname LIKE '%photos%';
 
    -- Check table RLS status
-   SELECT relname, relrowsecurity, relforcerowsecurity 
+   SELECT 'RLS status' as type, relname, relrowsecurity, relforcerowsecurity 
    FROM pg_class 
    WHERE relname = 'participants';
+
+   -- Check storage permissions
+   SELECT 'Storage permissions' as type, grantee, privilege_type 
+   FROM information_schema.role_table_grants 
+   WHERE table_name = 'objects' AND table_schema = 'storage';
+
+   -- Final success message
+   SELECT 'Setup completed successfully! Your form application should now work properly.' as message;
    ```
 4. Click "Run" to execute the script
 

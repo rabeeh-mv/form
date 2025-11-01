@@ -20,6 +20,42 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Supabase Setup
+
+To get your form working properly, you need to set up Supabase:
+
+1. Create a Supabase account and project
+2. Get your project URL and anon key from the Supabase dashboard
+3. Add them to your `.env.local` file:
+   ```
+   NEXT_PUBLIC_SUPABASE_URL=your_supabase_project_url
+   NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
+   ```
+4. Run the complete Supabase setup script:
+   - Go to your Supabase project dashboard
+   - Navigate to the SQL Editor
+   - Copy and paste the contents of `final-complete-supabase-setup.sql`
+   - Click "Run" to execute the script
+5. Create an admin user in the Supabase Authentication dashboard
+
+## Troubleshooting Common Issues
+
+### If you get "Failed to create storage bucket" errors:
+
+1. Try running the `targeted-bucket-fix.sql` script:
+   - Go to your Supabase project dashboard
+   - Navigate to the SQL Editor
+   - Copy and paste the contents of `targeted-bucket-fix.sql`
+   - Click "Run" to execute the script
+
+### If you get "exp claim timestamp check failed" errors:
+
+1. Check that your system time is correct
+2. Regenerate your Supabase anon key in the Supabase dashboard:
+   - Go to Project Settings > API
+   - Copy the new anon key
+   - Update it in your `.env.local` file
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

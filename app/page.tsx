@@ -228,8 +228,8 @@ export default function FormPage() {
     <div className="min-h-screen bg-gradient-to-br from-green-50 to-emerald-100 py-12 px-4">
       <div className="max-w-4xl mx-auto bg-white rounded-2xl shadow-2xl overflow-hidden">
         <div className="bg-gradient-to-r from-green-600 to-emerald-600 p-8 text-white">
-          <h1 className="text-4xl font-bold text-center mb-2">അൽ ഖിദ്മ ഇഹ് വാൻ രെജിസ്റ്ററേഷൻ</h1>
-          <p className="text-center text-green-50">ചെമ്മലിൽ മഹല്ല് അൽ ഖിദ്മ ഇഹ് വാൻ രെജിസ്റ്ററേഷൻ</p>
+          <h1 className="text-4xl font-bold text-center mb-2">ചെമ്മലിൽ മഹല്ല്</h1>
+          <p className="text-center text-green-50">അൽ ഖിദ്മ ഇഹ്<span className=''></span>വാൻ റജിസ്റ്ററേഷൻ</p>
         </div>
         <div className="p-8">
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
